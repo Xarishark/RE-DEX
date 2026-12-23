@@ -2744,6 +2744,10 @@ fn main() {
             AttachConsole(ATTACH_PARENT_PROCESS);
         }
     }
+    // a launcher's folder for all RE:DEX writes (settings and the game's process follow XR_DATA), unless XR_DATA names one
+    if let (None, Some(data)) = (std::env::var_os("XR_DATA"), std::env::var_os("RECOMPLAUNCHER_DATA").filter(|d| !d.is_empty())) {
+        unsafe { std::env::set_var("XR_DATA", data) }; // no other thread runs yet
+    }
     // System is large and debug builds copy it on the stack while booting: the main loop gets a big stack too
     let r = std::thread::Builder::new().name("main loop".into()).stack_size(64 << 20).spawn(run).expect("spawn the main loop").join();
     if let Err(e) = r.unwrap_or_else(|_| Err("the main loop panicked".into())) {

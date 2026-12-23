@@ -314,11 +314,16 @@ pub(super) struct Proc {
 impl Proc {
     fn spawn(exe: &Path) -> Result<Proc, String> {
         use std::os::windows::io::IntoRawHandle;
-        let child = std::process::Command::new(exe)
-            .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        let mut cmd = std::process::Command::new(exe);
+        cmd.current_dir(exe.parent().unwrap_or(Path::new(".")))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        // under a launcher its web view's cache stays in the launcher's folder too, not in AppData
+        if let Some(data) = std::env::var_os("RECOMPLAUNCHER_DATA").filter(|d| !d.is_empty()) {
+            cmd.env("WEBVIEW2_USER_DATA_FOLDER", Path::new(&data).join("cache").join("pkvault"));
+        }
+        let child = cmd
             .spawn()
             .map_err(|e| format!("We couldn't start PKVault ({e})."))?;
         let pid = child.id();
