@@ -1,13 +1,13 @@
 //! What a game launcher starts RE:DEX with (see recomplauncher.json):
 //! - `redex --game <dump>`: the start screen with that game chosen, added first when the list doesn't have it;
-//! - `redex --prepare [--game <dump>]...`: builds the game without a window, as "Add your game" does, printing
-//!   `progress <0-1> <text>` lines. A game already built by this release is done at once; without --game the games
-//!   added before are looked at. Exits 0 when all are ready, 1 with the reason on the last line.
+//! - `redex --prepare --game <dump>...`: builds the game without a window, as "Add your game" does, printing
+//!   `progress <0-1> <text>` lines. A game already built by this release is done at once. Exits 0 when all are ready,
+//!   1 with the reason on the last line.
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use redex_builder::{build_state, BuildJob, BuildState, Event, Stage, Toolchain};
+use redex_builder::{BuildJob, Event, Seams, Stage, Toolchain};
 use xr_frontend::start::library::Library;
 use xr_frontend::start::{game_name, stage_name};
 
@@ -33,6 +33,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ask>, St
         }
     }
     match (prepare, games.len()) {
+        (true, 0) => Err("Choose your Pokémon X or Pokémon Y game file.".into()),
         (true, _) => Ok(Some(Ask::Prepare(games))),
         (false, 1) => Ok(games.pop().map(Ask::Start)),
         _ => Err("the start screen opens on one --game".into()),
@@ -61,17 +62,9 @@ fn input_id(dump: &Path) -> Option<&'static str> {
     xr_intake::KNOWN.iter().find(|k| k.title_id == title).map(|k| &k.id[..1])
 }
 
-pub fn prepare(data: &Path, tools: Toolchain, games: Vec<PathBuf>) -> Result<(), String> {
+/// `seams` are the builder's own steps (a test has no real dump)
+pub fn prepare(data: &Path, tools: Toolchain, games: Vec<PathBuf>, seams: Seams) -> Result<(), String> {
     let mut library = Library::load(data);
-    let games = if games.is_empty() {
-        if library.games.is_empty() {
-            return Err("No game was added yet: choose your Pokémon X or Pokémon Y game file.".into());
-        }
-        let stamp = tools.stamp();
-        library.games.iter().filter(|g| build_state(data, &g.build_id, Some(&stamp)) != BuildState::Ready).map(|g| g.dump.clone()).collect()
-    } else {
-        games
-    };
     // the player waits for this, and the builder's tools run at idle priority: every core, as "Build faster" does
     let jobs = std::thread::available_parallelism().map_or(2, |n| n.get() as u32);
     let mut built = false;
@@ -79,7 +72,7 @@ pub fn prepare(data: &Path, tools: Toolchain, games: Vec<PathBuf>) -> Result<(),
         let at = |f: f32| (i as f32 + f) / games.len() as f32;
         let (mut stage, mut name) = (Stage::Check, None);
         let mut result = Err("The build stopped before it was finished. Try again.".to_owned());
-        let job = BuildJob::start(dump.clone(), data.to_path_buf(), tools.clone(), jobs);
+        let job = BuildJob::start_with(dump.clone(), data.to_path_buf(), tools.clone(), jobs, seams);
         for event in job.events().iter() {
             let say = |stage: Stage, part: f32, name: &Option<String>| {
                 let (from, size) = share(stage);
@@ -138,29 +131,32 @@ mod tests {
         let dump = |s: &str| PathBuf::from(s);
         assert_eq!(ask(&["--game", "my games/x.cci"]), Ok(Some(Ask::Start(dump("my games/x.cci")))));
         assert_eq!(ask(&["--game=x=1.cci"]), Ok(Some(Ask::Start(dump("x=1.cci")))));
-        assert_eq!(ask(&["--prepare"]), Ok(Some(Ask::Prepare(vec![]))));
         assert_eq!(ask(&["--prepare", "--game=x.cci", "--game", "y.3ds"]), Ok(Some(Ask::Prepare(vec![dump("x.cci"), dump("y.3ds")]))));
         assert!(ask(&["--game"]).is_err() && ask(&["--game=x", "--game=y"]).is_err() && ask(&["--prepare", "--mute"]).is_err());
+        assert_eq!(ask(&["--prepare"]), Err("Choose your Pokémon X or Pokémon Y game file.".into()));
     }
 
     #[test]
-    fn prepare_leaves_a_ready_game_alone_and_says_what_is_missing() {
+    fn prepare_leaves_a_ready_game_alone() {
         let data = std::env::temp_dir().join(format!("redex-prepare-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
-        let (id, build) = ("x-usa-v0.2.0", data.join("build/x-usa-v0.2.0"));
+        let known = xr_intake::KNOWN[0];
+        let build = data.join("build").join(known.id);
         std::fs::create_dir_all(&build).unwrap();
         let tools = Toolchain { bin: data.clone(), functions: data.clone(), recomp: data.join("xr-recomp.exe"), redex: data.join("redex.exe") };
-        assert!(prepare(&data, tools.clone(), vec![]).unwrap_err().contains("No game was added yet"));
-        let mut library = Library::default();
-        library.add_with(data.join("gone.cci"), |_| Ok(id.into())).unwrap();
-        library.save(&data).unwrap();
-        // built by these tools: done, without the player's file (a new release runs this again)
+        // no space, so a game that isn't ready stops before it builds
+        let seams = Seams { identify: |_| Ok((xr_intake::KNOWN[0], "0".repeat(64))), free_bytes: |_| 0, ..Seams::default() };
+        let dump = data.join("x.cci");
+        std::fs::write(&dump, "").unwrap();
+        // built by these tools: done, and in the library (a new release runs this again)
         std::fs::write(build.join("xgame.dll"), "").unwrap();
-        std::fs::write(build.join("verified.txt"), format!("{id}\n{}\n", tools.stamp())).unwrap();
-        assert_eq!(prepare(&data, tools.clone(), vec![]), Ok(()));
-        // built by older tools: it needs the file, which is gone
-        std::fs::write(build.join("verified.txt"), id).unwrap();
-        assert!(prepare(&data, tools, vec![]).unwrap_err().contains("couldn't read your game file"));
+        std::fs::write(build.join("verified.txt"), format!("{}\n{}\n", known.id, tools.stamp())).unwrap();
+        assert_eq!(prepare(&data, tools.clone(), vec![dump.clone()], seams), Ok(()));
+        let library = Library::load(&data);
+        assert_eq!(library.games.iter().map(|g| (&*g.build_id, &g.dump)).collect::<Vec<_>>(), [(known.id, &dump)]);
+        // built by older tools: not taken as ready
+        std::fs::write(build.join("verified.txt"), known.id).unwrap();
+        assert!(prepare(&data, tools, vec![dump], seams).unwrap_err().contains("free disk space"));
         let _ = std::fs::remove_dir_all(data);
     }
 

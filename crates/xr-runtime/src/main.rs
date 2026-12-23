@@ -182,7 +182,7 @@ fn start_screen(game: Option<PathBuf>) -> Result<(), String> {
 /// `redex --help`. The MP test harness's flags (--dev-id, --room, --room-server) exist only in an mp-tests build.
 const USAGE: &str = "usage: redex                      the start screen
        redex --game GAME          the start screen, opened on that game
-       redex --prepare [--game GAME]...   builds the game without a window (progress <0-1> <text> lines)
+       redex --prepare --game GAME...   builds the game without a window (progress <0-1> <text> lines)
        redex --cci GAME --build <data>/build/<id> [--character ID] [--world HOST:PORT|steam:ID | --p2p | --offline] [--name NAME]
              [--renderer software|vulkan] [--resolution N] [--mute] [--frames N] [--press BUTTON@FRAME]...
              [--headless [--screens-every N] [--deterministic] [--realtime] [--script FILE [--record-expects]]]
@@ -208,7 +208,7 @@ fn run() -> Result<(), String> {
             init_log(&data.join("logs/prepare.log"))?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let tools = redex_builder::Toolchain::from_release_dir(exe.parent().ok_or("no exe folder")?)?;
-            return launcher::prepare(&data, tools, games);
+            return launcher::prepare(&data, tools, games, redex_builder::Seams::default());
         }
         None => {}
     }
