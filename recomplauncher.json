@@ -1,0 +1,143 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Recoi1/RE-DEX",
+  "inputs": [
+    {
+      "id": "x",
+      "label": "Your decrypted Pokémon X cartridge dump (.cci or .3ds), USA, CTR-P-EKJA",
+      "formats": [{ "type": "file", "extensions": ["cci", "3ds"] }],
+      "check": { "ids": ["0004000000055D00"] }
+    },
+    {
+      "id": "y",
+      "label": "Your decrypted Pokémon Y cartridge dump (.cci or .3ds), USA, CTR-P-EK2A",
+      "formats": [{ "type": "file", "extensions": ["cci", "3ds"] }],
+      "check": { "ids": ["0004000000055E00"] }
+    }
+  ],
+  "prepare": {
+    "program": ["redex.exe"],
+    "args": ["--prepare", "--game={input:x}", "--game={input:y}"],
+    "label": "Building the game from your copy (a few minutes)",
+    "done": ["{data}/library.json"]
+  },
+  "start": {
+    "program": ["redex.exe"]
+  },
+  "games": [
+    { "id": "x", "name": "Pokémon X", "console": "3ds", "args": ["--game={input:x}"], "inputs": ["x"] },
+    { "id": "y", "name": "Pokémon Y", "console": "3ds", "args": ["--game={input:y}"], "inputs": ["y"] }
+  ],
+  "saves": [
+    "{data}/characters.json",
+    "{data}/characters",
+    "{data}/account",
+    "{data}/settings.toml"
+  ],
+  "config": [
+    { "format": "toml", "file": [{ "path": "{data}/settings.toml" }] }
+  ],
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "group": "Graphics",
+      "help": "What the 3D is drawn at, times the console's own.",
+      "choices": [
+        { "label": "1x (console)", "set": { "resolution": "1" } },
+        { "label": "2x", "set": { "resolution": "2" } },
+        { "label": "3x", "set": { "resolution": "3" } },
+        { "label": "4x", "set": { "resolution": "4" } },
+        { "label": "5x", "set": { "resolution": "5" } },
+        { "label": "6x", "set": { "resolution": "6" } },
+        { "label": "7x", "set": { "resolution": "7" } },
+        { "label": "8x", "set": { "resolution": "8" } },
+        { "label": "9x", "set": { "resolution": "9" } },
+        { "label": "10x", "set": { "resolution": "10" } }
+      ],
+      "defaults": { "resolution": "2" }
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame Rate (Experimental)",
+      "group": "Graphics",
+      "help": "30 is the game's own. Higher rates turn Smooth Motion off.",
+      "choices": [
+        { "label": "Original 30", "set": { "frame_rate": "30" } },
+        { "label": "60", "set": { "frame_rate": "60" } },
+        { "label": "120", "set": { "frame_rate": "120" } },
+        { "label": "240", "set": { "frame_rate": "240" } }
+      ],
+      "defaults": { "frame_rate": "30" }
+    },
+    {
+      "id": "smooth_motion",
+      "label": "Smooth Motion",
+      "group": "Graphics",
+      "help": "Draws extra pictures between the game's own, so movement looks smoother.",
+      "when": { "frame_rate": "30" },
+      "choices": [
+        { "label": "Off", "set": { "frame_interpolation": "false", "smooth_motion": "\"off\"" } },
+        { "label": "60 fps", "set": { "frame_interpolation": "true", "smooth_motion": "\"60\"" } },
+        { "label": "Match Monitor", "set": { "frame_interpolation": "true", "smooth_motion": "\"monitor\"" } }
+      ],
+      "defaults": { "frame_interpolation": "false", "smooth_motion": "\"off\"" }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Graphics",
+      "help": "Off lowers the delay but the picture may tear.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ],
+      "defaults": { "vsync": "true" }
+    },
+    {
+      "id": "layout",
+      "label": "Screen Layout",
+      "group": "Screens",
+      "help": "How the two screens sit in the window.",
+      "choices": [
+        { "label": "Top Over Bottom", "set": { "layout": "\"stacked\"" } },
+        { "label": "Side by Side", "set": { "layout": "\"side_by_side\"" } },
+        { "label": "Large Screen", "set": { "layout": "\"large_top\"" } },
+        { "label": "Top Screen Only", "set": { "layout": "\"top_only\"" } },
+        { "label": "Bottom Screen Only", "set": { "layout": "\"bottom_only\"" } }
+      ],
+      "defaults": { "layout": "\"stacked\"" }
+    },
+    {
+      "id": "filter",
+      "label": "Screen Filter",
+      "group": "Screens",
+      "help": "How the picture looks scaled up to the window.",
+      "choices": [
+        { "label": "Smooth", "set": { "filter": "\"smooth\"" } },
+        { "label": "Sharp", "set": { "filter": "\"sharp\"" } },
+        { "label": "Pixels", "set": { "filter": "\"pixels\"" } }
+      ],
+      "defaults": { "filter": "\"smooth\"" }
+    },
+    {
+      "id": "show_fps",
+      "label": "Show FPS",
+      "group": "Screens",
+      "choices": [
+        { "label": "Off", "set": { "show_fps": "false" } },
+        { "label": "On", "set": { "show_fps": "true" } }
+      ],
+      "defaults": { "show_fps": "false" }
+    }
+  ],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/mods" }]
+  },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "open": "mods" }
+  ],
+  "handles_discord_presence": true
+}
