@@ -234,7 +234,13 @@ pub fn health(server: &str) -> Result<(), Error> {
 
 /// Where the encrypted session lives in a data folder.
 pub fn session_file(data: &Path) -> PathBuf {
-    data.join("account").join("session.dpapi")
+    session_file_in(data, std::env::var_os("RECOMPLAUNCHER_DATA").as_deref().map(Path::new))
+}
+
+/// In a launcher's folder the session is kept out of account/: the launcher copies that folder with the saves, and only
+/// this Windows user can open the session.
+fn session_file_in(data: &Path, launcher: Option<&Path>) -> PathBuf {
+    data.join(if launcher == Some(data) { "session" } else { "account" }).join("session.dpapi")
 }
 
 /// Keeps the session for later launches: the server and token, encrypted for this Windows user (DPAPI); whole or not
@@ -378,6 +384,16 @@ mod tests {
         assert!(!session_file(&data).exists());
         assert_eq!(saved_session(&data, "https://accounts.example.org"), None);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_launchers_folder_keeps_the_session_out_of_the_saves() {
+        let data = Path::new("game/data");
+        assert_eq!(session_file_in(data, Some(data)), data.join("session/session.dpapi"));
+        // no launcher, or XR_DATA names another folder
+        for launcher in [None, Some(""), Some("other/data")] {
+            assert_eq!(session_file_in(data, launcher.map(Path::new)), data.join("account/session.dpapi"), "{launcher:?}");
+        }
     }
 
     /// a session kept for an earlier official address (the sslip.io one) is not given out for the new one: signed out
