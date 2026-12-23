@@ -38,6 +38,7 @@ mod hostprof;
 mod inbetweens;
 mod interp;
 mod intro;
+mod launcher;
 mod lobby;
 mod log;
 mod mem;
@@ -152,15 +153,21 @@ fn message_box(text: &str) {
     unsafe { MessageBoxW(std::ptr::null_mut(), w(text).as_ptr(), w("RE:DEX").as_ptr(), MB_OK | MB_ICONINFORMATION) };
 }
 
-/// `redex` with no arguments: RE:DEX's own start screen. Play starts the game in a fresh process, as the command line would.
-fn start_screen() -> Result<(), String> {
-    let data = xr_intake::data_dir(std::env::var_os("XR_DATA"), std::env::var_os("APPDATA")).ok_or("no data folder: set XR_DATA or APPDATA")?;
+/// `<data>`: XR_DATA, else %APPDATA%\RE-DEX
+fn data_folder() -> Result<PathBuf, String> {
+    xr_intake::data_dir(std::env::var_os("XR_DATA"), std::env::var_os("APPDATA")).ok_or_else(|| "no data folder: set XR_DATA or APPDATA".into())
+}
+
+/// `redex` with no arguments: RE:DEX's own start screen, opened on `game` when there is one (`--game`). Play starts the game
+/// in a fresh process, as the command line would.
+fn start_screen(game: Option<PathBuf>) -> Result<(), String> {
+    let data = data_folder()?;
     // the start screen's own log (a failed build's details land here); the game it starts keeps latest.log
     init_log(&data.join("logs/start.log"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // a dev tree has no toolchain next to the exe: the screen still opens, "Add your game" says why it is off
     let tools = redex_builder::Toolchain::from_release_dir(exe.parent().ok_or("no exe folder")?);
-    let Some(launch) = xr_frontend::start::run_start(data, tools)? else { return Ok(()) };
+    let Some(launch) = xr_frontend::start::run_start(data, tools, game)? else { return Ok(()) };
     let mut cmd = std::process::Command::new(exe);
     // always one mode: --offline, --p2p or --world (P2P), or --world with --account-server (an online character, whose
     // game signs in with the session the start screen kept, never a password)
@@ -174,6 +181,8 @@ fn start_screen() -> Result<(), String> {
 
 /// `redex --help`. The MP test harness's flags (--dev-id, --room, --room-server) exist only in an mp-tests build.
 const USAGE: &str = "usage: redex                      the start screen
+       redex --game GAME          the start screen, opened on that game
+       redex --prepare [--game GAME]...   builds the game without a window (progress <0-1> <text> lines)
        redex --cci GAME --build <data>/build/<id> [--character ID] [--world HOST:PORT|steam:ID | --p2p | --offline] [--name NAME]
              [--renderer software|vulkan] [--resolution N] [--mute] [--frames N] [--press BUTTON@FRAME]...
              [--headless [--screens-every N] [--deterministic] [--realtime] [--script FILE [--record-expects]]]
@@ -190,7 +199,18 @@ const FIXED_CLOCK: u64 = 36524 * 86_400_000 + 12 * 3_600_000;
 fn run() -> Result<(), String> {
     unsafe { windows_sys::Win32::System::Diagnostics::Debug::AddVectoredExceptionHandler(1, Some(on_fault)) };
     if std::env::args_os().len() == 1 {
-        return start_screen();
+        return start_screen(None);
+    }
+    match launcher::parse(std::env::args_os().skip(1))? {
+        Some(launcher::Ask::Start(game)) => return start_screen(Some(game)),
+        Some(launcher::Ask::Prepare(games)) => {
+            let data = data_folder()?;
+            init_log(&data.join("logs/prepare.log"))?;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let tools = redex_builder::Toolchain::from_release_dir(exe.parent().ok_or("no exe folder")?)?;
+            return launcher::prepare(&data, tools, games);
+        }
+        None => {}
     }
     let (mut cci, mut build, mut frames, mut deterministic, mut every) = (None, None, None, false, None);
     let (mut headless, mut window, mut presses) = (false, xr_frontend::Options::default(), Vec::new());

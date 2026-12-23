@@ -166,6 +166,13 @@ pub fn unchanged(data: &Path, dump: &Path) -> io::Result<bool> {
     Ok(known(&sha))
 }
 
+/// The title a cartridge image says it is (NCSD header, plain in an encrypted dump too); None when it is not one.
+pub fn cartridge_title(path: &Path) -> Option<u64> {
+    let mut head = [0u8; 0x110];
+    File::open(path).ok()?.read_exact(&mut head).ok()?;
+    (&head[0x100..0x104] == b"NCSD").then(|| u64::from_le_bytes(head[0x108..0x110].try_into().unwrap()))
+}
+
 pub fn identify(path: &Path) -> Result<KnownBuild, Refusal> {
     match identify_hash(path) {
         Ok((k, _)) => Ok(k),

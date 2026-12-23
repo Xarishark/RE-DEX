@@ -94,8 +94,9 @@ impl Launch {
 }
 
 /// opens the start screen and returns what to play, None when the window was closed or Quit was pressed. `tools` is
-/// the builder's toolchain, or why there is none (a dev tree): then "Add your game" shows disabled.
-pub fn run_start(data: PathBuf, tools: Result<Toolchain, String>) -> Result<Option<Launch>, String> {
+/// the builder's toolchain, or why there is none (a dev tree): then "Add your game" shows disabled. `game` is the dump the
+/// screen opens on (`redex --game`).
+pub fn run_start(data: PathBuf, tools: Result<Toolchain, String>, game: Option<PathBuf>) -> Result<Option<Launch>, String> {
     let settings = Settings::load();
     if let Err(why) = &tools {
         // for the log, not the screen
@@ -103,6 +104,9 @@ pub fn run_start(data: PathBuf, tools: Result<Toolchain, String>) -> Result<Opti
     }
     let mut app = Start::new(data, tools, settings);
     app.session.check();
+    if let Some(dump) = game {
+        app.choose(dump);
+    }
     #[cfg(feature = "test-hooks")]
     {
         // the MP test harness drives the account panel: XR_TEST_ACCOUNT_PANEL opens it, XR_TEST_SIGNIN=<login> fills
@@ -324,7 +328,7 @@ fn launch_for(data: &Path, game: Option<&GameEntry>, ready: bool, character: Opt
     Some(Launch { dump: game.dump.clone(), build_dir: data.join("build").join(&game.build_id), mode, character })
 }
 
-fn stage_name(s: Stage) -> &'static str {
+pub fn stage_name(s: Stage) -> &'static str {
     match s {
         Stage::Check => "Checking your game",
         Stage::Unpack => "Unpacking",
@@ -334,7 +338,7 @@ fn stage_name(s: Stage) -> &'static str {
     }
 }
 
-fn game_name(build_id: &str) -> String {
+pub fn game_name(build_id: &str) -> String {
     match build_id.chars().next() {
         Some('x') => "Pokémon X".into(),
         Some('y') => "Pokémon Y".into(),
@@ -606,6 +610,14 @@ impl Start {
         // the builder's Check stage identifies the file off this thread; the game joins the list once it is known, and
         // one already built is done right there
         self.start_build(path, None, (Self::cores() / 2).max(1));
+    }
+
+    /// `redex --game`: opens on that game; a file the list doesn't have is added as `add_game` does
+    fn choose(&mut self, dump: PathBuf) {
+        match self.library.games.iter().position(|g| g.dump == dump) {
+            Some(at) => self.selected = at,
+            None => self.start_build(dump, None, (Self::cores() / 2).max(1)),
+        }
     }
 
     /// the selected game is built and nothing is building
@@ -1874,6 +1886,22 @@ mod tests {
         let args: Vec<String> = l.args().iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args.windows(2).any(|w| w == ["--lobby", "K7MQ2X"]), "{args:?}");
         assert!(!args.iter().any(|a| a == "--offline" || a == "--world" || a == "--p2p" || a == "--account-server"), "--lobby alone: P2P without the settings' world {args:?}");
+    }
+
+    /// `redex --game`: the listed game with that dump is chosen, whichever was first; one not listed is left to the builder
+    /// (none in a test), which adds it
+    #[test]
+    fn a_launchers_game_is_the_one_chosen() {
+        let data = account::testing::temp("choose");
+        let library = serde_json::json!({ "games": [{ "build_id": "x-usa-v0.2.0", "dump": "x.cci" }, { "build_id": "y-usa-v0.2.0", "dump": "y.cci" }] });
+        std::fs::write(data.join("library.json"), library.to_string()).unwrap();
+        let mut app = Start::new(data.clone(), Err("a test".into()), Settings::default());
+        for (dump, at) in [("y.cci", 1), ("x.cci", 0), ("new.cci", 0)] {
+            app.choose(dump.into());
+            assert_eq!(app.selected, at, "{dump}");
+        }
+        assert_eq!(app.library.games.len(), 2);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// a ready X with one character on this PC ("Here") and one the account would have ("Away")
