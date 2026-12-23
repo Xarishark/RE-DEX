@@ -9,6 +9,7 @@ $root = (Resolve-Path $Release).Path.TrimEnd([char]'\') + '\'
 $allow = @(
     '^(redex|redex-world|xr-recomp)\.exe$'
     '^steam_api64\.dll$'
+    '^recomplauncher\.json$'
     '^licenses\\[^\\]+\.txt$'
     '^toolchain\\bin\\[^\\]+\.(exe|dll|cfg)$'
     '^toolchain\\(include|x86_64-w64-mingw32|lib\\clang)\\.+'

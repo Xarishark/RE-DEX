@@ -1,5 +1,5 @@
 # Assembles release/ from nothing: redex.exe, xr-recomp.exe (the build step runs it), redex-world.exe, steam_api64.dll,
-# toolchain/ (make-toolchain.ps1) and licenses/ (RE:DEX's and its parts', the toolchain's: LLVM, mingw-w64, ninja,
+# recomplauncher.json, toolchain/ (make-toolchain.ps1) and licenses/ (RE:DEX's and its parts', the toolchain's: LLVM, mingw-w64, ninja,
 # ctrtool). Builds the release binaries first unless -NoBuild. Fails unless the folder holds only what
 # check-release.ps1 allows, and prints that list.
 param(
@@ -24,6 +24,7 @@ if (Test-Path $Release) { Remove-Item $Release -Recurse -Force }
 & (Join-Path $PSScriptRoot 'make-toolchain.ps1') -Tools $Tools -Release $Release
 if ($LASTEXITCODE) { throw 'make-toolchain failed' }
 foreach ($f in 'redex.exe', 'xr-recomp.exe', 'redex-world.exe', 'steam_api64.dll') { Copy-Item (Join-Path $repo "target\release\$f") $Release }
+Copy-Item (Join-Path $repo 'recomplauncher.json') $Release   # RecompLauncher reads it at the top of the zip
 
 $lic = New-Item -ItemType Directory (Join-Path $Release 'licenses')
 $txt = { param($n) if ($n -like '*.txt' -or $n -like '*.TXT') { $n } else { "$n.txt" } }
