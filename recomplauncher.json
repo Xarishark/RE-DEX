@@ -26,14 +26,16 @@
     "program": ["redex.exe"]
   },
   "games": [
-    { "id": "x", "name": "Pokémon X", "console": "3ds", "args": ["--game={input:x}"], "inputs": ["x"] },
-    { "id": "y", "name": "Pokémon Y", "console": "3ds", "args": ["--game={input:y}"], "inputs": ["y"] }
+    { "id": "x", "name": "Pokémon X", "console": "3ds", "args": ["--play", "--game={input:x}"], "opens": "game", "inputs": ["x"] },
+    { "id": "y", "name": "Pokémon Y", "console": "3ds", "args": ["--play", "--game={input:y}"], "opens": "game", "inputs": ["y"] }
   ],
   "saves": [
     "{data}/characters.json",
     "{data}/characters",
     "{data}/account",
-    "{data}/settings.toml"
+    "{data}/settings.toml",
+    "{data}/user",
+    "{data}/last-played.json"
   ],
   "config": [
     { "format": "toml", "file": [{ "path": "{data}/settings.toml" }] }
