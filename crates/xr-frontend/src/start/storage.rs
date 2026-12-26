@@ -303,6 +303,17 @@ impl Drop for DataLock {
     }
 }
 
+/// no game window has the data folder's saves open just now
+pub(super) fn saves_free(data: &Path) -> bool {
+    #[cfg(windows)]
+    return DataLock::take(data, 0).is_some();
+    #[cfg(not(windows))]
+    {
+        let _ = data;
+        true
+    }
+}
+
 /// a process, by a handle of ours (its pid stays its own while the handle is open)
 #[cfg(windows)]
 pub(super) struct Proc {

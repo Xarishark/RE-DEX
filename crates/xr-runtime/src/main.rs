@@ -159,15 +159,19 @@ fn data_folder() -> Result<PathBuf, String> {
 }
 
 /// `redex` with no arguments: RE:DEX's own start screen, opened on `game` when there is one (`--game`). Play starts the game
-/// in a fresh process, as the command line would.
-fn start_screen(game: Option<PathBuf>) -> Result<(), String> {
+/// in a fresh process, as the command line would. `play` (`--play`): no screen when the game can start right away,
+/// and what was played is kept for the next one.
+fn start_screen(game: Option<PathBuf>, play: bool) -> Result<(), String> {
     let data = data_folder()?;
     // the start screen's own log (a failed build's details land here); the game it starts keeps latest.log
     init_log(&data.join("logs/start.log"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // a dev tree has no toolchain next to the exe: the screen still opens, "Add your game" says why it is off
     let tools = redex_builder::Toolchain::from_release_dir(exe.parent().ok_or("no exe folder")?);
-    let Some(launch) = xr_frontend::start::run_start(data, tools, game)? else { return Ok(()) };
+    let Some(launch) = xr_frontend::start::run_start(data.clone(), tools, game, play)? else { return Ok(()) };
+    if play {
+        xr_frontend::start::last::keep(&data, &launch);
+    }
     let mut cmd = std::process::Command::new(exe);
     // always one mode: --offline, --p2p or --world (P2P), or --world with --account-server (an online character, whose
     // game signs in with the session the start screen kept, never a password)
@@ -182,6 +186,7 @@ fn start_screen(game: Option<PathBuf>) -> Result<(), String> {
 /// `redex --help`. The MP test harness's flags (--dev-id, --room, --room-server) exist only in an mp-tests build.
 const USAGE: &str = "usage: redex                      the start screen
        redex --game GAME          the start screen, opened on that game
+       redex --play --game GAME   that game as it was played last, without the start screen
        redex --prepare --game GAME...   builds the game without a window (progress <0-1> <text> lines)
        redex --cci GAME --build <data>/build/<id> [--character ID] [--world HOST:PORT|steam:ID | --p2p | --offline] [--name NAME]
              [--renderer software|vulkan] [--resolution N] [--mute] [--frames N] [--press BUTTON@FRAME]...
@@ -199,10 +204,11 @@ const FIXED_CLOCK: u64 = 36524 * 86_400_000 + 12 * 3_600_000;
 fn run() -> Result<(), String> {
     unsafe { windows_sys::Win32::System::Diagnostics::Debug::AddVectoredExceptionHandler(1, Some(on_fault)) };
     if std::env::args_os().len() == 1 {
-        return start_screen(None);
+        return start_screen(None, false);
     }
     match launcher::parse(std::env::args_os().skip(1))? {
-        Some(launcher::Ask::Start(game)) => return start_screen(Some(game)),
+        Some(launcher::Ask::Start(game)) => return start_screen(Some(game), false),
+        Some(launcher::Ask::Play(game)) => return start_screen(Some(game), true),
         Some(launcher::Ask::Prepare(games)) => {
             let data = data_folder()?;
             init_log(&data.join("logs/prepare.log"))?;

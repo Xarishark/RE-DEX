@@ -1,5 +1,7 @@
 //! What a game launcher starts RE:DEX with (see recomplauncher.json):
 //! - `redex --game <dump>`: the start screen with that game chosen, added first when the list doesn't have it;
+//! - `redex --play --game <dump>`: that game itself, as it was played last (xr-frontend's `start/last.rs`); the start screen
+//!   only when something is missing;
 //! - `redex --prepare --game <dump>...`: builds the game without a window, as "Add your game" does, printing
 //!   `progress <0-1> <text>` lines. A game already built by this release is done at once. Exits 0 when all are ready,
 //!   1 with the reason on the last line.
@@ -14,29 +16,34 @@ use xr_frontend::start::{game_name, stage_name};
 #[derive(Debug, PartialEq)]
 pub enum Ask {
     Start(PathBuf),
+    Play(PathBuf),
     Prepare(Vec<PathBuf>),
 }
 
 /// what the command line asks for, None when it is not one of ours (the game's own flags)
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Option<Ask>, String> {
     let mut args = args.into_iter().peekable();
-    if !args.peek().and_then(|a| a.to_str()).is_some_and(|a| a == "--prepare" || a == "--game" || a.starts_with("--game=")) {
+    if !args.peek().and_then(|a| a.to_str()).is_some_and(|a| ["--prepare", "--play", "--game"].contains(&a) || a.starts_with("--game=")) {
         return Ok(None);
     }
-    let (mut prepare, mut games) = (false, Vec::new());
+    let (mut prepare, mut play, mut games) = (false, false, Vec::new());
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("--prepare") => prepare = true,
+            Some("--play") => play = true,
             Some("--game") => games.push(PathBuf::from(args.next().ok_or("--game needs a file")?)),
             Some(s) if s.starts_with("--game=") => games.push(PathBuf::from(&s["--game=".len()..])),
-            _ => return Err(format!("unknown argument {a:?} with --game or --prepare (--help lists them)")),
+            _ => return Err(format!("unknown argument {a:?} with --game, --play or --prepare (--help lists them)")),
         }
+    }
+    if prepare && play {
+        return Err("--prepare only builds: it goes without --play".into());
     }
     match (prepare, games.len()) {
         (true, 0) => Err("Choose your Pokémon X or Pokémon Y game file.".into()),
         (true, _) => Ok(Some(Ask::Prepare(games))),
-        (false, 1) => Ok(games.pop().map(Ask::Start)),
-        _ => Err("the start screen opens on one --game".into()),
+        (false, 1) => Ok(games.pop().map(|game| if play { Ask::Play(game) } else { Ask::Start(game) })),
+        _ => Err("--play and the start screen take one --game".into()),
     }
 }
 
@@ -131,6 +138,9 @@ mod tests {
         let dump = |s: &str| PathBuf::from(s);
         assert_eq!(ask(&["--game", "my games/x.cci"]), Ok(Some(Ask::Start(dump("my games/x.cci")))));
         assert_eq!(ask(&["--game=x=1.cci"]), Ok(Some(Ask::Start(dump("x=1.cci")))));
+        assert_eq!(ask(&["--play", "--game=x.cci"]), Ok(Some(Ask::Play(dump("x.cci")))));
+        assert_eq!(ask(&["--game=x.cci", "--play"]), Ok(Some(Ask::Play(dump("x.cci")))));
+        assert!(ask(&["--play"]).is_err() && ask(&["--prepare", "--play", "--game=x.cci"]).is_err());
         assert_eq!(ask(&["--prepare", "--game=x.cci", "--game", "y.3ds"]), Ok(Some(Ask::Prepare(vec![dump("x.cci"), dump("y.3ds")]))));
         assert!(ask(&["--game"]).is_err() && ask(&["--game=x", "--game=y"]).is_err() && ask(&["--prepare", "--mute"]).is_err());
         assert_eq!(ask(&["--prepare"]), Err("Choose your Pokémon X or Pokémon Y game file.".into()));

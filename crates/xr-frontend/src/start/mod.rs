@@ -12,6 +12,7 @@ pub mod mods;
 pub mod preview;
 #[cfg(feature = "test-hooks")]
 mod scenes;
+pub mod last;
 pub mod storage;
 
 use std::collections::HashMap;
@@ -70,8 +71,8 @@ pub struct Launch {
     pub dump: PathBuf,
     pub build_dir: PathBuf,
     pub mode: Mode,
-    /// played as this character (its own saves)
-    pub character: u64,
+    /// played as this character (its own saves); None: a first game without one (`last.rs`), which asks for the trainer itself
+    pub character: Option<u64>,
 }
 
 impl Launch {
@@ -85,7 +86,9 @@ impl Launch {
             Mode::Lobby(code) => a.extend(["--lobby".into(), code.into()]),
             Mode::Online { world, .. } => a.extend(["--world".into(), world.into()]),
         }
-        a.extend(["--character".into(), format!("{:016x}", self.character).into()]);
+        if let Some(id) = self.character {
+            a.extend(["--character".into(), format!("{id:016x}").into()]);
+        }
         if let Mode::Online { account, .. } = &self.mode {
             a.extend(["--account-server".into(), account.into()]);
         }
@@ -95,14 +98,17 @@ impl Launch {
 
 /// opens the start screen and returns what to play, None when the window was closed or Quit was pressed. `tools` is
 /// the builder's toolchain, or why there is none (a dev tree): then "Add your game" shows disabled. `game` is the dump the
-/// screen opens on (`redex --game`).
-pub fn run_start(data: PathBuf, tools: Result<Toolchain, String>, game: Option<PathBuf>) -> Result<Option<Launch>, String> {
+/// screen opens on (`redex --game`). With `play` (`redex --play`) no screen opens when that game can start right away.
+pub fn run_start(data: PathBuf, tools: Result<Toolchain, String>, game: Option<PathBuf>, play: bool) -> Result<Option<Launch>, String> {
     let settings = Settings::load();
     if let Err(why) = &tools {
         // for the log, not the screen
         log::info!("start screen: building games is off, {why}");
     }
     let mut app = Start::new(data, tools, settings);
+    if let Some(launch) = game.as_deref().filter(|_| play).and_then(|dump| app.again(dump)) {
+        return Ok(Some(launch));
+    }
     app.session.check();
     if let Some(dump) = game {
         app.choose(dump);
@@ -324,7 +330,7 @@ struct Start {
 
 /// what Play starts: None until a game is selected and built, and a character is chosen
 fn launch_for(data: &Path, game: Option<&GameEntry>, ready: bool, character: Option<u64>, mode: Mode) -> Option<Launch> {
-    let (game, character) = (game.filter(|_| ready)?, character?);
+    let (game, character) = (game.filter(|_| ready)?, Some(character?));
     Some(Launch { dump: game.dump.clone(), build_dir: data.join("build").join(&game.build_id), mode, character })
 }
 
@@ -1879,7 +1885,7 @@ mod tests {
         assert_eq!(launch_for(data, Some(&game), false, Some(7), Mode::Offline), None, "game not built");
         assert_eq!(launch_for(data, None, true, Some(7), Mode::Offline), None, "no game");
         let l = launch_for(data, Some(&game), true, Some(7), Mode::P2p { world: Some("host:1".into()) }).unwrap();
-        assert_eq!(l.character, 7);
+        assert_eq!(l.character, Some(7));
         assert_eq!(l.build_dir, data.join("build").join("x-abc"));
         // a room code typed in the World field: P2P, joining that lobby
         let l = launch_for(data, Some(&game), true, Some(7), Mode::Lobby("K7MQ2X".into())).unwrap();

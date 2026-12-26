@@ -290,7 +290,7 @@ impl Session {
         changed
     }
 
-    /// Waits for the calls out (tests).
+    /// Waits for the calls out (`redex --play`, before any window; tests).
     pub fn wait(&mut self) {
         while self.job.is_some() {
             if !self.poll() {
