@@ -84,11 +84,9 @@ impl Start {
         let named = |main: &&std::path::PathBuf| std::fs::read(main).is_ok_and(|b| xr_net::x::trainer_name(&b).is_some());
         let Some(main) = saves.iter().find(named).filter(|_| storage::saves_free(&self.data)) else { return false };
         let mut store = Store::default();
-        let added = store.import(&self.data, main, now_ms()).and_then(|_| {
-            store.save(&self.data).inspect_err(|_| {
-                // this folder was made just now, for the copy only
-                let _ = std::fs::remove_dir_all(self.data.join("characters"));
-            })
+        let added = store.import(&self.data, main, now_ms()).and_then(|_| store.save(&self.data)).inspect_err(|_| {
+            // this folder was made just now, for the copy only (`again` adopts only while there is none)
+            let _ = std::fs::remove_dir_all(self.data.join("characters"));
         });
         match added {
             Ok(()) => self.store = store,
@@ -175,6 +173,15 @@ mod tests {
         save[0x14030..0x14040].copy_from_slice(&look.fashion);
         save[0x14048..0x1404C].copy_from_slice(&[b'M', 0, b'o', 0]);
         std::fs::write(&main, &save).unwrap();
+        // a copy that fails (a file beside it is held open) leaves nothing behind: the game goes on, and it is tried again
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::OpenOptions::new().write(true).create(true).share_mode(0).open(main.with_file_name("other")).unwrap();
+            assert!(asks(again(&data, &dump)));
+            assert!(!data.join("characters").exists() && !data.join("characters.json").exists());
+            drop(held);
+        }
         let id = again(&data, &dump).unwrap().character.expect("no character");
         let store = Store::load(&data);
         assert_eq!(store.characters.iter().map(|c| (c.id, &*c.name)).collect::<Vec<_>>(), [(id, "Mo")]);
